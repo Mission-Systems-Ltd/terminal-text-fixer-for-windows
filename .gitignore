@@ -1,0 +1,69 @@
+# Build output
+bin/
+obj/
+out/
+
+# Publish output
+publish/
+**/publish/
+
+# Velopack release artefacts
+Releases/
+
+# Test results / coverage
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+*.trx
+
+# User-specific files
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.sln.docstates
+
+# Rider / ReSharper
+.idea/
+_ReSharper*/
+*.[Rr]e[Ss]harper
+
+# Visual Studio
+.vs/
+*.vspx
+*.psess
+*.vsp
+*.opensdf
+*.sdf
+*.cachefile
+*.pdb
+*.dll.config
+*.opendb
+
+# VS Code
+.vscode/
+
+# OS junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+packages/
+
+# Local settings overrides
+*.local.json
+appsettings.Development.json
+
+# Logs (just in case any sneak into the repo)
+*.log
+
+# Internal dev-only artefacts - intentionally not in the public repo
+/.docs/
+/.testing/
+HUMAN.md

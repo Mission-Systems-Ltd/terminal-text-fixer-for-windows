@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<RunSettings>
+	<DataCollectionRunSettings>
+		<DataCollectors>
+			<DataCollector friendlyName="XPlat code coverage">
+				<Configuration>
+					<Format>cobertura</Format>
+					<!--
+					Excludes are wiring code that's exercised by the manual test pass
+					(see TESTING.md), not by xUnit. Per spec section 9.2 these layers are
+					exempt from the >= 90% line-coverage target:
+					  - WinForms UI (Forms.*)
+					  - Lifecycle / process entry (TrayAppContext, Program)
+					  - Win32 P/Invoke wrappers (ForegroundWindow, WindowForegrounder, HotkeyMessageWindow, ClipboardListener)
+					  - OS integration glue (HkcuRunRegistry, NotifyIconToastService, UpdateService, ApplicationConfiguration, Clock)
+					-->
+					<Exclude>[TerminalTextFixerForWindows]TerminalTextFixer.Forms.*,[TerminalTextFixerForWindows]TerminalTextFixer.TrayAppContext,[TerminalTextFixerForWindows]TerminalTextFixer.Program,[TerminalTextFixerForWindows]ApplicationConfiguration,[TerminalTextFixerForWindows]TerminalTextFixer.Hotkeys.HotkeyManager,[TerminalTextFixerForWindows]TerminalTextFixer.Hotkeys.HotkeyMessageWindow,[TerminalTextFixerForWindows]TerminalTextFixer.Clipboard.ClipboardListener,[TerminalTextFixerForWindows]TerminalTextFixer.Clipboard.ClipboardService,[TerminalTextFixerForWindows]TerminalTextFixer.Terminals.ForegroundProcess,[TerminalTextFixerForWindows]TerminalTextFixer.Services.HkcuRunRegistry,[TerminalTextFixerForWindows]TerminalTextFixer.Services.NotifyIconToastService,[TerminalTextFixerForWindows]TerminalTextFixer.Services.UpdateService,[TerminalTextFixerForWindows]TerminalTextFixer.Services.UpdateService/*,[TerminalTextFixerForWindows]TerminalTextFixer.Services.Clock</Exclude>
+				</Configuration>
+			</DataCollector>
+		</DataCollectors>
+	</DataCollectionRunSettings>
+</RunSettings>
