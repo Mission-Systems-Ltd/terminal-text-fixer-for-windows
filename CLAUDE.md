@@ -2,27 +2,24 @@
 
 Project-specific context for resuming work. The user's global CLAUDE.md already covers code style (tabs, brace placement, blank-line symmetry rules, no em-dashes, animal-friend reviews); don't duplicate those here.
 
-## Where we are
+## Repo conventions
 
-- **All eight build-plan phases complete from a code perspective.** Phase 8's manual test pass is the user's checklist walk via [`TESTING.md`](./TESTING.md).
-- **Last completed: Phase 8** — `TESTING.md` from spec §9.6 (with updates for the post-build UX), coverage verified (numbers in README), README polished with Testing section.
-- 201 tests, all green, zero warnings.
-- Coverage: 96.0% line / 91.6% branch across the covered surface (wiring excluded via `coverlet.runsettings` — verified manually via `TESTING.md`).
-- All business-logic classes per spec §9.2 meet the ≥ 90% line-coverage target except `TerminalTextCleaner` (70%, the defensive `catch` block — pipeline never throws on valid input under test; accepted gap, documented in README).
+- Public repo: **`Mission-Systems-Ltd/terminal-text-fixer-for-windows`**. History is append-only - no rewrites.
+- **Commit identity** is repo-local: `user.name` = Dan Betts (global), `user.email` = `dan@missionsystems.co.uk` (local override). Keep it so commits don't carry a personal email.
+- **Workflow**: branch off `main`, commit freely, then squash-merge via a GitHub PR so `main` stays one-clean-commit-per-change and CI gates each merge.
 - CI: `.github/workflows/test.yml` runs `dotnet test --settings coverlet.runsettings` on push / PR to `main` (windows-latest, .NET 9 SDK). Badge in README.
+- `TerminalTextCleaner` sits at ~70% line coverage (its defensive `catch` block; the pipeline never throws on valid input under test) - an accepted gap documented in README. Other business-logic classes meet the ≥ 90% target.
 
-## Key docs (read these first when picking up)
+## Key docs
 
-- [`README.md`](./README.md) - what the tool does, what gets cleaned, build / test / release.
-- [`TESTING.md`](./TESTING.md) - manual-test checklist for end-to-end verification before a release.
+- [`README.md`](./README.md) - what the tool does, what gets cleaned, build / test.
 
-## Workflow conventions established for this project
+## Workflow conventions
 
-- **TDD per phase**: red (failing test that documents intent) -> green (smallest production code that passes) -> commit.
-- **One commit per phase**, pushed after the user OKs. Commit subject: `Phase N: <summary>`. Body covers what landed, design departures from spec, and verification results.
+- **TDD**: red (failing test that documents intent) -> green (smallest production code that passes) -> commit.
 - **No `&&` chaining** of git commands; use separate Bash calls. Use `git -C <path>` (no `cd`). Per user CLAUDE.md.
-- **Tests run via** `dotnet test TerminalTextFixerForWindows.sln` (with `--filter` for targeted runs).
-- **Manual end-to-end check at runtime boundaries** (Phase 5+): launch the exe, verify settings.json + log file appear under `%APPDATA%\TerminalTextFixer\`, trigger second-instance event to confirm signal handling.
+- **Tests run via** `dotnet test TerminalTextFixerForWindows.sln` (with `--filter` for targeted runs). If a running instance / VS holds a build lock, add `-p:UseAppHost=false -p:OutDir=<temp dir>` to build to a side path.
+- **Manual end-to-end check at runtime boundaries**: launch the exe, verify settings.json + log file appear under `%APPDATA%\TerminalTextFixer\`, trigger the second-instance event to confirm signal handling.
 
 ## Architecture notes worth knowing on resume
 
@@ -33,10 +30,10 @@ Project-specific context for resuming work. The user's global CLAUDE.md already 
 - **`TerminalTextCleaner.Clean` deviates from the JS reference for whitespace-only input**: the JS returns `""`, we return input unchanged so auto-clean can't destroy the user's clipboard. Spec §9.5 documents this.
 - **xUnit assertion gotcha**: `Assert.DoesNotContain(needle, haystack)` defaults to `StringComparison.CurrentCulture`, which can produce false failures with control chars like ESC. Always pass `StringComparison.Ordinal` when the needle has non-printable bytes.
 - **ClipboardProcessor.Settings is a settable property**, not constructor-injected. Tray menu and Settings dialog both push updates onto it.
-- **Resources**: `tray.ico` is `<EmbeddedResource>` (loaded via `GetManifestResourceStream` so single-file deploys work). `app.ico` stays as `<ApplicationIcon>` for the exe icon.
+- **Resources**: one icon now drives everything. `app.ico` is a multi-resolution (16-256px) ICO, used as `<ApplicationIcon>` (exe icon) AND `<EmbeddedResource>` (loaded at runtime via `GetManifestResourceStream` so single-file deploys work). `Resources/AppIcons.cs` is the shared loader: `AppIcons.Load()` returns the full icon (Settings title bar), `AppIcons.Load(SystemInformation.SmallIconSize)` returns the small frame (tray). The old separate `tray.ico` placeholder was removed when the real logo landed.
 - **Forms use programmatic UI**, no `.Designer.cs` partials. Properties returning records/delegates need `[DesignerSerializationVisibility(Hidden)]` + `[Browsable(false)]` to silence the WFO1000 analyzer.
 - **Hotkey capture**: `HotkeyCaptureBox` captures Ctrl/Alt/Shift modifiers only. Windows intercepts most Win+key combos. `HotkeyCombination` still supports Win in its model so a settings.json hand-edit can opt in - but the UI cannot set it.
-- **Terminal detection is by process exe basename**, case-insensitive. `ForegroundProcess` uses `GetForegroundWindow` -> `GetWindowThreadProcessId` -> `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` -> `QueryFullProcessImageName` -> `Path.GetFileName`. The "limited information" right is the cross-elevation enabler - a non-elevated tray app can query an elevated terminal's exe name without itself being elevated. Returns null on any failure (silent failure = correct behaviour). Class-name detection was the original mechanism (changed pre-1.0 because winit-based apps share the generic "Window Class" string - see git history for `feat/process-name-detection`).
+- **Terminal detection is by process exe basename**, case-insensitive. `ForegroundProcess` uses `GetForegroundWindow` -> `GetWindowThreadProcessId` -> `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` -> `QueryFullProcessImageName` -> `Path.GetFileName`. The "limited information" right is the cross-elevation enabler - a non-elevated tray app can query an elevated terminal's exe name without itself being elevated. Returns null on any failure (silent failure = correct behaviour). Class-name detection was the original mechanism (changed pre-1.0 because winit-based apps share the generic "Window Class" string).
 
 ## File layout snapshot
 
@@ -55,7 +52,7 @@ TerminalTextFixer/
   Forms/        SettingsForm, HotkeyCaptureBox, EditTerminalDialog
   Hotkeys/      HotkeyCombination, HotkeyModifiers, HotkeyManager,
                 HotkeyMessageWindow, HotkeyCombinationJsonConverter
-  Resources/    app.ico, tray.ico
+  Resources/    app.ico, AppIcons.cs (shared loader)
   Services/     Clock, IClock, Logger, ILogger, IToastService,
                 NotifyIconToastService, PauseManager,
                 StartupRegistrar, IStartupRegistrar, IRegistryStore,
@@ -75,4 +72,4 @@ TerminalTextFixer.Tests/  (mirrors structure; fakes named Fake{Name}.cs)
 dotnet test TerminalTextFixerForWindows.sln
 ```
 
-Expect 201 passed, 0 failed. If a test fails on resume, stop and investigate before touching new work.
+Expect 216 passed, 0 failed. If a test fails on resume, stop and investigate before touching new work.

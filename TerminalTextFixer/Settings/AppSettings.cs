@@ -24,10 +24,19 @@ public sealed record AppSettings
 	public static HotkeyCombination DefaultManualHotkey { get; } =
 		new(HotkeyModifiers.Control | HotkeyModifiers.Alt, Keys.C);
 
+	// Detection resolves the foreground window to its owning process exe.
+	// For classic consoles that process is *either* the shell itself
+	// (cmd.exe / powershell.exe / pwsh.exe - what Windows 11 reports) *or*
+	// the console host (conhost.exe - the older behaviour), depending on the
+	// Windows version and config. We list both the shells and conhost so a
+	// Command Prompt / PowerShell copy is caught whichever one the OS hands us.
 	public static IReadOnlyList<TerminalEntry> DefaultAllowList { get; } = new TerminalEntry[]
 	{
 		new() { DisplayName = "Windows Terminal", ExeName = "WindowsTerminal.exe" },
-		new() { DisplayName = "Legacy Console (cmd, PowerShell)", ExeName = "conhost.exe" },
+		new() { DisplayName = "Command Prompt", ExeName = "cmd.exe" },
+		new() { DisplayName = "Windows PowerShell", ExeName = "powershell.exe" },
+		new() { DisplayName = "PowerShell 7", ExeName = "pwsh.exe" },
+		new() { DisplayName = "Legacy console host", ExeName = "conhost.exe" },
 		new() { DisplayName = "mintty / Git Bash", ExeName = "mintty.exe" },
 		new() { DisplayName = "WezTerm", ExeName = "wezterm-gui.exe" },
 		new() { DisplayName = "Alacritty", ExeName = "alacritty.exe" },

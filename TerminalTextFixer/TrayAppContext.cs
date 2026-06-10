@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.IO;
-using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 using TerminalTextFixer.Cleaning;
@@ -22,10 +21,8 @@ namespace TerminalTextFixer;
 internal sealed class TrayAppContext : ApplicationContext
 {
 	private const string AppName = "Terminal Text Fixer for Windows";
-	private const string AppFolderName = "TerminalTextFixer";
 	private const string SettingsFileName = "settings.json";
 	private const string LogsFolderName = "logs";
-	private const string TrayIconResource = "TerminalTextFixer.Resources.tray.ico";
 
 	private readonly IClock _clock;
 	private readonly ILogger _logger;
@@ -62,9 +59,7 @@ internal sealed class TrayAppContext : ApplicationContext
 	public TrayAppContext(bool silent, string secondInstanceEventName)
 	{
 
-		_settingsFolder = Path.Combine(
-			Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-			AppFolderName);
+		_settingsFolder = AppPaths.DataFolder;
 		_logsFolder = Path.Combine(_settingsFolder, LogsFolderName);
 
 		_clock = new Clock();
@@ -556,9 +551,9 @@ internal sealed class TrayAppContext : ApplicationContext
 
 	private static Icon LoadTrayIcon()
 	{
-		using var stream = typeof(TrayAppContext).Assembly.GetManifestResourceStream(TrayIconResource)
-			?? throw new InvalidOperationException($"Embedded resource '{TrayIconResource}' not found.");
-		return new Icon(stream);
+		// The tray wants the small frame; the embedded icon is multi-resolution,
+		// so ask for the DPI-scaled small-icon size and let GDI+ pick that frame.
+		return Resources.AppIcons.Load(SystemInformation.SmallIconSize);
 	}
 
 	// ---------- Dispose ----------

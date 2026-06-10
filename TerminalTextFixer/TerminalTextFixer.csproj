@@ -6,17 +6,27 @@
 		<UseWindowsForms>true</UseWindowsForms>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
+		<!-- Per-monitor DPI v2: the app re-lays-out when it meets a monitor at a
+		     different scale instead of letting Windows bitmap-stretch (blur) it.
+		     Read by the source-generated ApplicationConfiguration.Initialize().
+		     The dialogs size themselves from measured content, so the scaling is
+		     correct at every DPI without hardcoded extents. -->
+		<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
 		<ApplicationIcon>Resources\app.ico</ApplicationIcon>
 		<AssemblyName>TerminalTextFixerForWindows</AssemblyName>
-		<Version>1.0.0-rc.1</Version>
+		<Version>1.0.0</Version>
 		<Company>Mission Systems</Company>
 		<Product>Terminal Text Fixer for Windows</Product>
 		<Copyright>Copyright (c) 2026 Mission Systems. MIT Licensed.</Copyright>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<None Include="Resources\app.ico" />
-		<EmbeddedResource Include="Resources\tray.ico" />
+		<EmbeddedResource Include="Resources\app.ico" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The DPI layout tests construct the internal Form types directly. -->
+		<InternalsVisibleTo Include="TerminalTextFixer.Tests" />
 	</ItemGroup>
 
 	<ItemGroup>

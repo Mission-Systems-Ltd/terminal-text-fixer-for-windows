@@ -1,3 +1,4 @@
+using TerminalTextFixer.Settings;
 using TerminalTextFixer.Terminals;
 
 namespace TerminalTextFixer.Tests.Terminals;
@@ -47,5 +48,19 @@ public class TerminalDetectorTests
 	{
 		Assert.False(TerminalDetector.IsAllowed(null, SampleAllowList));
 		Assert.False(TerminalDetector.IsAllowed(string.Empty, SampleAllowList));
+	}
+
+	// Windows 11 resolves a console copy to the shell process (cmd.exe /
+	// powershell.exe), not conhost.exe, so the defaults must allow the shells
+	// directly. Regression guard for the Sandbox "cmd didn't fire" report.
+	[Theory]
+	[InlineData("cmd.exe")]
+	[InlineData("powershell.exe")]
+	[InlineData("pwsh.exe")]
+	[InlineData("conhost.exe")]
+	[InlineData("WindowsTerminal.exe")]
+	public void IsAllowed_DefaultList_MatchesCommonShells(string exeName)
+	{
+		Assert.True(TerminalDetector.IsAllowed(exeName, AppSettings.DefaultAllowList));
 	}
 }

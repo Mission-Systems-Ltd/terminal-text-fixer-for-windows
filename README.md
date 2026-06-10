@@ -4,6 +4,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-9-512BD4)](https://dotnet.microsoft.com/)
 
+> **Status (May 2026):** Claude Code now cleans terminal text automatically when you select it. That removes about 99% of the use-case for this tool as far as I envisaged it, but I'll leave it up anyway. It does a few things that the built-in copy doesn't:
+>
+> - Converts box-drawing tables into real Markdown tables. The native copy leaves the ╭─┬─╮ characters as-is.
+> - Cleans text you copy back out of the prompt, not just Claude's responses.
+> - Anything outside Claude Code too: SSH, tmux, logs, build output, plain shells, where nothing handles it for you.
+>
+> And of course, it works outside of Claude Code for general terminal usage. If that's useful to you, the tool is here for you to use.
+
 A Windows tray utility that automatically cleans up text copied from terminal windows. Companion to the web tool at <https://www.missionsystems.co.uk/tools/terminal-text-fixer.html>.
 
 ## What it does
@@ -55,7 +63,9 @@ The installer is currently unsigned, so Windows SmartScreen will warn you on fir
 Detection is by the foreground window's owning process exe name (basename, case-insensitive), so it survives moves between Program Files, `%LOCALAPPDATA%`, and portable installs.
 
 - Windows Terminal (`WindowsTerminal.exe`)
-- Legacy console - cmd, PowerShell, ISE (`conhost.exe`)
+- Command Prompt (`cmd.exe`)
+- Windows PowerShell (`powershell.exe`) and PowerShell 7 (`pwsh.exe`)
+- Legacy console host (`conhost.exe`) - the fallback for Windows versions that report the console host rather than the shell
 - mintty / Git Bash (`mintty.exe`)
 - WezTerm (`wezterm-gui.exe`)
 - Alacritty (`alacritty.exe`)
@@ -85,9 +95,9 @@ Or open `TerminalTextFixerForWindows.sln` in Visual Studio and press F5.
 dotnet test TerminalTextFixerForWindows.sln
 ```
 
-Currently 201 tests, all green, zero warnings.
+Currently 216 tests, all green, zero warnings.
 
-For manual / end-to-end testing (real clipboard, real terminals, real install / uninstall), see [`TESTING.md`](./TESTING.md). Walk it before releasing.
+Manual / end-to-end testing (real clipboard, real terminals, real install / uninstall) is done against a fresh build before each release.
 
 ### Coverage
 

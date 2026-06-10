@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Windows.Forms;
 using TerminalTextFixer.Terminals;
 
@@ -5,10 +6,18 @@ namespace TerminalTextFixer.Forms;
 
 /// <summary>
 /// Modal for adding or editing a single TerminalEntry. Two fields
-/// (display name, process name) plus OK/Cancel.
+/// (display name, process name) plus OK/Cancel. The form auto-sizes to its
+/// content - no hardcoded ClientSize or absolute control positions - so the
+/// layout is correct at every DPI (buttons can't fall off the bottom because
+/// they live in the flow, not at a fixed Y coordinate).
 /// </summary>
 internal sealed class EditTerminalDialog : Form
 {
+	// The one dimension a text field can't derive from content: its width.
+	// A logical-unit literal that AutoScaleMode.Dpi scales with the DPI -
+	// this is the content *driver*, not a frame guess decoupled from content.
+	private const int FieldWidth = 420;
+
 	private readonly TextBox _displayName;
 	private readonly TextBox _exeName;
 
@@ -22,64 +31,76 @@ internal sealed class EditTerminalDialog : Form
 		MaximizeBox = false;
 		MinimizeBox = false;
 		StartPosition = FormStartPosition.CenterParent;
-		AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
-		AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
-		ClientSize = new System.Drawing.Size(480, 220);
+		AutoScaleMode = AutoScaleMode.Dpi;
+		AutoScaleDimensions = new SizeF(96F, 96F);
+		AutoSize = true;
+		AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-		var nameLabel = new Label
-		{
-			Text = "Display name:",
-			Location = new System.Drawing.Point(12, 15),
-			AutoSize = true
-		};
+		var nameLabel = new Label { Text = "Display name:", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
 
 		_displayName = new TextBox
 		{
-			Location = new System.Drawing.Point(12, 38),
-			Width = 456,
+			Width = FieldWidth,
+			Margin = new Padding(0, 0, 0, 10),
 			Text = existing?.DisplayName ?? string.Empty
 		};
 
-		var exeLabel = new Label
-		{
-			Text = "Process name (e.g. WindowsTerminal.exe):",
-			Location = new System.Drawing.Point(12, 82),
-			AutoSize = true
-		};
+		var exeLabel = new Label { Text = "Process name (e.g. WindowsTerminal.exe):", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+
+		// Field + Browse share a row and together span FieldWidth: the field
+		// takes the remainder after the (auto-sized) button and its gap.
+		// A TableLayoutPanel row with Left-only anchors centres both controls
+		// vertically against the taller one at every DPI - no fixed offsets
+		// that would drift as the button / field heights scale apart.
+		var browse = new Button { Text = "Browse...", AutoSize = true, MinimumSize = new Size(80, 0), Margin = new Padding(6, 0, 0, 0), Anchor = AnchorStyles.Left };
+		browse.Click += (_, _) => OnBrowse();
 
 		_exeName = new TextBox
 		{
-			Location = new System.Drawing.Point(12, 105),
-			Width = 366,
-			Text = existing?.ExeName ?? string.Empty
+			Width = FieldWidth - browse.MinimumSize.Width - browse.Margin.Left,
+			Text = existing?.ExeName ?? string.Empty,
+			Margin = new Padding(0),
+			Anchor = AnchorStyles.Left
 		};
 
-		var browse = new Button
-		{
-			Text = "Browse...",
-			Location = new System.Drawing.Point(386, 104),
-			AutoSize = true,
-			MinimumSize = new System.Drawing.Size(80, 0)
-		};
-		browse.Click += (_, _) => OnBrowse();
+		var exeRow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 12) };
+		exeRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+		exeRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+		exeRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+		exeRow.Controls.Add(_exeName, 0, 0);
+		exeRow.Controls.Add(browse, 1, 0);
 
-		var ok = new Button { Text = "OK", AutoSize = true, MinimumSize = new System.Drawing.Size(80, 0), DialogResult = DialogResult.OK };
+		var ok = new Button { Text = "OK", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.OK };
 		ok.Click += (_, _) => OnOk();
 
-		var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new System.Drawing.Size(80, 0), DialogResult = DialogResult.Cancel };
+		var cancel = new Button { Text = "Cancel", AutoSize = true, MinimumSize = new Size(80, 0), DialogResult = DialogResult.Cancel };
 
 		var buttons = new FlowLayoutPanel
 		{
-			Location = new System.Drawing.Point(12, 165),
-			Size = new System.Drawing.Size(456, 40),
 			FlowDirection = FlowDirection.RightToLeft,
 			AutoSize = true,
-			Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+			Anchor = AnchorStyles.Right,
+			Margin = new Padding(0)
 		};
 		buttons.Controls.Add(cancel);
 		buttons.Controls.Add(ok);
 
-		Controls.AddRange(new Control[] { nameLabel, _displayName, exeLabel, _exeName, browse, buttons });
+		var layout = new TableLayoutPanel
+		{
+			Dock = DockStyle.Fill,
+			AutoSize = true,
+			AutoSizeMode = AutoSizeMode.GrowAndShrink,
+			ColumnCount = 1,
+			Padding = new Padding(12)
+		};
+		layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+		layout.Controls.Add(nameLabel);
+		layout.Controls.Add(_displayName);
+		layout.Controls.Add(exeLabel);
+		layout.Controls.Add(exeRow);
+		layout.Controls.Add(buttons);
+
+		Controls.Add(layout);
 		AcceptButton = ok;
 		CancelButton = cancel;
 
