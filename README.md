@@ -10,7 +10,7 @@
 > - Cleans text you copy back out of the prompt, not just Claude's responses.
 > - Anything outside Claude Code too: SSH, tmux, logs, build output, plain shells, where nothing handles it for you.
 >
-> And of course, it works outside of Claude Code for general terminal usage. If that's useful to you, the tool is here for you to use.
+> It can co-exist alongside the Claude Code cleaning, and will clean the extra bits that Claude Code doesn't. And of course, it works outside of Claude Code for general terminal usage. If that's useful to you, the tool is here for you to use.
 
 A Windows tray utility that automatically cleans up text copied from terminal windows. Companion to the web tool at <https://www.missionsystems.co.uk/tools/terminal-text-fixer.html>.
 
@@ -50,11 +50,11 @@ After installation, the tray icon appears automatically. By default it auto-star
 
 ### About the SmartScreen warning
 
-The installer is currently unsigned, so Windows SmartScreen will warn you on first run. Click **More info** -> **Run anyway** to proceed. Signing a small free utility is expensive enough that it isn't worth it yet; the source is open and the binary is reproducible from `build.cmd`.
+The installer is currently unsigned, so Windows SmartScreen may warn you on first run. Click **More info** -> **Run anyway** to proceed. Signing a small free utility is expensive enough that it isn't worth it yet; the source is open and the binary is reproducible from `build.cmd`.
 
 ## Requirements
 
-- Windows 10 1809+ or Windows 11
+- Windows 11 or Windows 10 1809+
 - No prerequisites for end users (self-contained single-file build)
 - For development: .NET 9 SDK
 
@@ -131,7 +131,7 @@ The `TerminalTextCleaner` gap is its defensive top-level `catch` - dead code und
 
 ## Companion to the web tool
 
-The cleaning logic is a faithful C# port of the JavaScript behind <https://www.missionsystems.co.uk/tools/terminal-text-fixer.html>. The web tool is the right choice for one-off cleanup or when you don't have the tray utility installed; the tray utility is the right choice when you're constantly copying terminal output and don't want to round-trip through a web page.
+The cleaning logic is a C# port of the JavaScript behind <https://www.missionsystems.co.uk/tools/terminal-text-fixer.html>. The web tool is the right choice for one-off cleanup or when you don't have the tray utility installed; the tray utility is the right choice when you're constantly copying terminal output and don't want to round-trip through a web page.
 
 ## License
 
