@@ -98,6 +98,33 @@ public class TerminalTextCleanerTests
 
 	}
 
+	// End to end over the shape Claude Code actually emits: rounded corners, a
+	// single separator under the header, and consecutive data rows. Exercises
+	// ConvertBoxTablesRule and ReflowParagraphsRule together, since the second
+	// runs after the first and used to mangle whatever the first left behind.
+	[Fact]
+	public void Clean_RoundedClaudeCodeTable_ConvertsWithRowsIntact()
+	{
+
+		var input =
+			"╭───────────────┬───────┬─────────╮\n" +
+			"│ File          │ Lines │ Status  │\n" +
+			"├───────────────┼───────┼─────────┤\n" +
+			"│ session.ts    │ 64    │ updated │\n" +
+			"│ middleware.ts │ 22    │ added   │\n" +
+			"╰───────────────┴───────┴─────────╯";
+
+		var result = TerminalTextCleaner.Clean(input);
+
+		var expected =
+			"| File | Lines | Status |\n" +
+			"| --- | --- | --- |\n" +
+			"| session.ts | 64 | updated |\n" +
+			"| middleware.ts | 22 | added |";
+		Assert.Equal(expected, result);
+
+	}
+
 	[Fact]
 	public void Clean_ClaudeCodeTaskList_PreservesEachItemOnItsOwnLine()
 	{

@@ -33,6 +33,27 @@ public class ReflowParagraphsRuleTests
 
 	}
 
+	// A rounded box that ConvertBoxTablesRule left alone (single column, so not a
+	// table) must not be reflowed into the prose above it. The square-cornered
+	// glyphs were already treated as TUI chrome; the rounded ones were not, so a
+	// border line sitting next to a paragraph got swallowed into it.
+	[Fact]
+	public void RoundedTopBorder_NotReflowedIntoPrecedingProse()
+	{
+
+		var stats = new CleaningStats();
+		var input =
+			"Here is a summary of the changes made to the codebase\n" +
+			"╭────────────────────────────────────────╮\n" +
+			"│ build passed │\n" +
+			"╰────────────────────────────────────────╯";
+
+		var result = _rule.Apply(input, stats);
+
+		Assert.Equal(input, result);
+
+	}
+
 	[Fact]
 	public void MarkdownTableRows_Preserved()
 	{

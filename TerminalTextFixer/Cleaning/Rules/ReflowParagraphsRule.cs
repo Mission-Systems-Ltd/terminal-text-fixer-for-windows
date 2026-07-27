@@ -20,7 +20,10 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 	private const string MarkNormal = "normal";
 
 	private static readonly Regex ToolHeader = new(@"^●\s+\w+\(", RegexOptions.Compiled);
-	private static readonly Regex Tui = new(@"^\s*[⎿│├└┌┐┘┤┬┴┼]", RegexOptions.Compiled);
+	// Includes the rounded corner glyphs (╭╮╰╯) alongside the square ones. Without
+	// them a rounded box that ConvertBoxTablesRule did not convert reads as prose,
+	// and its border lines get reflowed into whatever paragraph sits next to them.
+	private static readonly Regex Tui = new(@"^\s*[⎿│├└┌┐┘┤┬┴┼╭╮╰╯]", RegexOptions.Compiled);
 	private static readonly Regex MarkdownTableRow = new(@"^\|.*\|$", RegexOptions.Compiled);
 	private static readonly Regex DiffGit = new(@"^diff --git\s", RegexOptions.Compiled);
 	private static readonly Regex DiffFromTo = new(@"^(---|\+\+\+)\s", RegexOptions.Compiled);
