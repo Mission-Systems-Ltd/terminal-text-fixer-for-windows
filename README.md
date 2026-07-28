@@ -95,7 +95,7 @@ Or open `TerminalTextFixerForWindows.sln` in Visual Studio and press F5.
 dotnet test TerminalTextFixerForWindows.sln
 ```
 
-Currently 216 tests, all green, zero warnings.
+Currently 240 tests, all green, zero warnings.
 
 Manual / end-to-end testing (real clipboard, real terminals, real install / uninstall) is done against a fresh build before each release.
 

@@ -83,7 +83,7 @@ internal sealed class TrayAppContext : ApplicationContext
 		_toast = new NotifyIconToastService(_trayIcon);
 		_updateService = new UpdateService(_logger, _toast);
 
-		_processor = new ClipboardProcessor(_clipboardService, _foregroundProcess, _pauseManager, _toast, _logger)
+		_processor = new ClipboardProcessor(_clipboardService, _foregroundProcess, _pauseManager, _toast, _logger, _clock)
 		{
 			Settings = _settings,
 			Pipeline = BuildPipeline(_settings)
