@@ -20,6 +20,13 @@ public sealed class FakeClipboardService : IClipboardService
 	public int ReadAttempts { get; private set; }
 	public int WriteAttempts { get; private set; }
 
+	/// <summary>
+	/// What the clipboard holds right now, without going through GetText and
+	/// disturbing ReadAttempts. Lets a test assert who wrote last when both
+	/// the processor and a simulated source are competing for the clipboard.
+	/// </summary>
+	public string? CurrentText => _text;
+
 	public void SetClipboardText(string text)
 	{
 		_text = text;

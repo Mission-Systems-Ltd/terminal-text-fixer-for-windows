@@ -7,6 +7,180 @@ public class ReflowParagraphsRuleTests
 {
 	private readonly ReflowParagraphsRule _rule = new();
 
+	/// <summary>
+	/// Models what a terminal actually does to a long logical line: chops it
+	/// into fixed-width rows of the character grid with no regard for word
+	/// boundaries, then (because TrimTrailingWhitespaceRule runs before us)
+	/// each row arrives with its trailing whitespace already gone.
+	/// </summary>
+	private static string HardWrap(string logicalLine, int width)
+	{
+
+		var rows = new List<string>();
+
+		for (var i = 0; i < logicalLine.Length; i += width)
+		{
+			var take = Math.Min(width, logicalLine.Length - i);
+			rows.Add(logicalLine.Substring(i, take).TrimEnd());
+		}
+
+		return string.Join("\n", rows);
+
+	}
+
+	// ---------- Character-grid unwrapping ----------
+	//
+	// A terminal wraps on the character grid, not on words, so a copied
+	// paragraph arrives split mid-word ("...the JS retu" / "rns ..."). Joining
+	// every row with a space put that space inside the word. The wrap column is
+	// recoverable: wrapped rows are all exactly the pane width, so a full-width
+	// row followed by a row starting with a non-space is a mid-word break.
+
+	[Fact]
+	public void MidWordWrap_RoundTripsBackToTheOriginalLine()
+	{
+
+		var stats = new CleaningStats();
+		var original =
+			"The clipboard listener registers the message window handle so that it " +
+			"receives update notifications, and unregisters it again on dispose to " +
+			"avoid leaking a global hook when the tray application finally exits, " +
+			"which matters because the handle outlives the window otherwise and " +
+			"the whole process would leak.";
+
+		var wrapped = HardWrap(original, 60);
+
+		// Fixture guard: this input is only interesting if the grid really did
+		// cut a word in half - a full-width row followed by a non-space.
+		var rows = wrapped.Split('\n');
+		Assert.Equal(60, rows[0].Length);
+		Assert.False(char.IsWhiteSpace(rows[1][0]));
+
+		var result = _rule.Apply(wrapped, stats);
+
+		Assert.Equal(original, result);
+
+	}
+
+	[Fact]
+	public void MidWordWrap_RejoinsTheSplitWordWithoutASpace()
+	{
+
+		var stats = new CleaningStats();
+		// At width 60 this splits "single" across rows one and two.
+		var original =
+			"Windows Terminal raises four clipboard updates for every single copy " +
+			"operation, which the processor has to deduplicate by content before it " +
+			"decides that anything genuinely new has arrived, and only then does " +
+			"it run the cleaning pipeline over the text.";
+
+		var result = _rule.Apply(HardWrap(original, 60), stats);
+
+		Assert.DoesNotContain("sin gle", result, StringComparison.Ordinal);
+		Assert.Contains("every single copy", result, StringComparison.Ordinal);
+
+	}
+
+	[Fact]
+	public void WrapAtWordBoundary_KeepsTheSpace()
+	{
+
+		var stats = new CleaningStats();
+		var original =
+			"Each rule in the pipeline is a single pass over the text and every one " +
+			"of them reports its own counters upward to the caller so the log line " +
+			"can say exactly which rules fired during this clean.";
+
+		// At width 47 this produces all three break types: a space carried to
+		// the start of the next row, a space trimmed off the end of a full row
+		// (leaving 46), and a genuine mid-word cut.
+		var wrapped = HardWrap(original, 47);
+		var rows = wrapped.Split('\n');
+		Assert.Equal(47, rows[0].Length);
+		Assert.True(char.IsWhiteSpace(rows[1][0]));
+		Assert.Equal(46, rows[2].Length);
+
+		var result = _rule.Apply(wrapped, stats);
+
+		Assert.Equal(original, result);
+
+	}
+
+	[Fact]
+	public void NoConsistentWrapWidth_StillJoinsWithASpace()
+	{
+
+		var stats = new CleaningStats();
+		// Two lines that happen to share the longest length are a coincidence,
+		// not evidence of a wrap column. Gluing them together would corrupt the
+		// text, so the conservative space join must win.
+		var input =
+			"The quick brown fox jumps over the lazy dog once\n" +
+			"Another sentence of precisely the same length ok\n" +
+			"and a short tail.";
+
+		var result = _rule.Apply(input, stats);
+
+		Assert.Contains("dog once Another", result, StringComparison.Ordinal);
+
+	}
+
+	// Real rows copied out of Claude Code's diff view at a 103-column pane.
+	// Markdown bullets classify as diff lines, so these travel the list-item
+	// branch and get joined by AppendToLast rather than JoinRows - a different
+	// path from the prose tests above, and the one the original report hit.
+	[Fact]
+	public void ClaudeCodeDiffBullets_RejoinSplitWordsAcrossRows()
+	{
+
+		var stats = new CleaningStats();
+		var rows = new[]
+		{
+			"- **`TerminalTextCleaner.Clean` deviates from the JS reference for whitespace-only input**: the JS retu",
+			"rns `\"\"`, we return input unchanged so auto-clean can't destroy the user's clipboard. Spec §9.5 documen",
+			"ts this.",
+			"- **xUnit assertion gotcha**: `Assert.DoesNotContain(needle, haystack)` defaults to `StringComparison.C",
+			"urrentCulture`, which can produce false failures with control chars like ESC. Always pass `StringCompar",
+			"ison.Ordinal` when the needle has non-printable bytes."
+		};
+
+		// Fixture guard: the wrapped rows must really be pane-width.
+		foreach (var i in new[] { 0, 1, 3, 4 }) Assert.Equal(103, rows[i].Length);
+
+		var result = _rule.Apply(string.Join("\n", rows), stats);
+
+		Assert.Contains("the JS returns", result, StringComparison.Ordinal);
+		Assert.Contains("Spec §9.5 documents this.", result, StringComparison.Ordinal);
+		Assert.Contains("`StringComparison.CurrentCulture`", result, StringComparison.Ordinal);
+		Assert.Contains("`StringComparison.Ordinal`", result, StringComparison.Ordinal);
+		Assert.Equal(4, stats.SplitWords);
+
+	}
+
+	[Fact]
+	public void FewerThanThreeFullWidthRows_LeavesTheSpaceIn()
+	{
+
+		var stats = new CleaningStats();
+		// Two full-width rows are not enough to call a wrap column, so this
+		// short paragraph keeps its mid-word space. Deliberate: gluing two
+		// lines that only coincidentally share a length would silently corrupt
+		// the text, and a stray space is the far cheaper mistake.
+		var original =
+			"The clipboard listener registers the message window handle so that it " +
+			"receives update notifications, and unregisters it again on dispose to " +
+			"avoid leaking a global hook when the tray application exits normally.";
+
+		var wrapped = HardWrap(original, 60);
+		Assert.Equal(2, wrapped.Split('\n').Count(r => r.Length == 60));
+
+		var result = _rule.Apply(wrapped, stats);
+
+		Assert.Contains("handle s o that", result, StringComparison.Ordinal);
+		Assert.Equal(0, stats.SplitWords);
+
+	}
+
 	[Fact]
 	public void ToolHeader_PreservedExactly()
 	{
@@ -26,6 +200,27 @@ public class ReflowParagraphsRuleTests
 
 		var stats = new CleaningStats();
 		var input = "● Bash(npm install)\n  ⎿ Done in 2.3s\n  │ output line";
+
+		var result = _rule.Apply(input, stats);
+
+		Assert.Equal(input, result);
+
+	}
+
+	// A rounded box that ConvertBoxTablesRule left alone (single column, so not a
+	// table) must not be reflowed into the prose above it. The square-cornered
+	// glyphs were already treated as TUI chrome; the rounded ones were not, so a
+	// border line sitting next to a paragraph got swallowed into it.
+	[Fact]
+	public void RoundedTopBorder_NotReflowedIntoPrecedingProse()
+	{
+
+		var stats = new CleaningStats();
+		var input =
+			"Here is a summary of the changes made to the codebase\n" +
+			"╭────────────────────────────────────────╮\n" +
+			"│ build passed │\n" +
+			"╰────────────────────────────────────────╯";
 
 		var result = _rule.Apply(input, stats);
 

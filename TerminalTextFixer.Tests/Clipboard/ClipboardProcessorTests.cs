@@ -39,7 +39,7 @@ public class ClipboardProcessorTests
 	{
 
 		_pause = new PauseManager(_clock);
-		_processor = new ClipboardProcessor(_clipboard, _foreground, _pause, _toast, _logger, retryDelay: TimeSpan.Zero)
+		_processor = new ClipboardProcessor(_clipboard, _foreground, _pause, _toast, _logger, _clock, retryDelay: TimeSpan.Zero)
 		{
 			Settings = BuildSettings()
 		};
@@ -139,24 +139,20 @@ public class ClipboardProcessorTests
 	}
 
 	[Fact]
-	public void AutoClean_SuppressionFlagSet_ClearsFlagAndReturns()
+	public void AutoClean_OwnWriteEcho_IsIgnoredThenGenuineUpdateProcesses()
 	{
 
-		// Trigger a successful auto-clean to set the suppression flag.
 		_processor.Cleaner = s => s.ToUpper();
 		_clipboard.SetClipboardText("hello");
 		_processor.HandleClipboardChange();
 		Assert.Single(_clipboard.Writes);
 
-		// Next clipboard change is the one our own SetText caused -
-		// it must short-circuit before querying the foreground window.
-		var foregroundQueriesBefore = _foreground.QueryCount;
+		// Next clipboard change is the one our own SetText caused - the
+		// clipboard still holds what we wrote, so it must not be re-cleaned.
 		_processor.HandleClipboardChange();
-
-		Assert.Equal(foregroundQueriesBefore, _foreground.QueryCount);
 		Assert.Single(_clipboard.Writes);
 
-		// Third change is a genuine update - flag was cleared, so it processes.
+		// Third change carries genuinely new content, so it processes.
 		_clipboard.SetClipboardText("again");
 		_processor.HandleClipboardChange();
 		Assert.Equal(2, _clipboard.Writes.Count);
@@ -218,7 +214,7 @@ public class ClipboardProcessorTests
 	}
 
 	[Fact]
-	public void AutoClean_ClipboardWriteThrows_ResetsSuppressionFlag()
+	public void AutoClean_ClipboardWriteThrows_AllowsNextUpdateThrough()
 	{
 
 		_processor.Cleaner = s => s.ToUpper();
@@ -231,13 +227,202 @@ public class ClipboardProcessorTests
 		Assert.Equal(3, _clipboard.WriteAttempts);
 		Assert.NotEmpty(_logger.Warns);
 
-		// Suppression flag must be cleared - the next clipboard change should
-		// be treated as a fresh update and proceed all the way through.
+		// A failed write must not poison the dedupe state - the next clipboard
+		// change should be treated as fresh and proceed all the way through.
 		_clipboard.SetClipboardText("again");
 		_processor.HandleClipboardChange();
 
 		Assert.Single(_clipboard.Writes);
 		Assert.Equal("AGAIN", _clipboard.Writes[0]);
+
+	}
+
+	// ---------- Duplicate clipboard update handling ----------
+	//
+	// Windows Terminal raises several WM_CLIPBOARDUPDATE messages for a single
+	// copy (observed: one immediately, three more ~235ms later, the later ones
+	// re-writing the original text), and WinForms Clipboard.SetText raises two
+	// of its own because SetDataObject(copy: true) does OleSetClipboard plus
+	// OleFlushClipboard. Without content-based dedupe that produced two cleans
+	// and two toasts per copy.
+
+	[Fact]
+	public void AutoClean_SourceRewritesSameTextWithinWindow_CleansOnce()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_processor.Settings = BuildSettings(showToastOnAutoClean: true);
+		_clipboard.SetClipboardText("hello");
+
+		_processor.HandleClipboardChange();
+
+		// Our own write echoes back first - and consumes any one-shot flag.
+		_processor.HandleClipboardChange();
+		_processor.HandleClipboardChange();
+
+		// Only then does the source put the *original* text back. This is the
+		// same copy arriving again, not a new one, so it must not clean or
+		// toast a second time.
+		_clock.Advance(TimeSpan.FromMilliseconds(235));
+		_clipboard.SetClipboardText("hello");
+		_processor.HandleClipboardChange();
+
+		Assert.Single(_toast.Toasts);
+		Assert.Single(_logger.Infos);
+
+	}
+
+	// The source does not merely re-announce the copy - Windows Terminal puts
+	// the ORIGINAL text back on the clipboard a few hundred milliseconds after
+	// we replaced it. Treating that as "already handled, nothing to do" leaves
+	// the source's uncleaned text as the final clipboard state, so the app
+	// reports a successful clean that the user never receives.
+	[Fact]
+	public void AutoClean_SourceRestoresOriginalAfterOurWrite_ReassertsTheCleanedText()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_processor.Settings = BuildSettings(showToastOnAutoClean: true);
+		_clipboard.SetClipboardText("hello");
+
+		_processor.HandleClipboardChange();
+		Assert.Equal("HELLO", _clipboard.CurrentText);
+
+		// Our write echoes back - the clipboard still holds our result.
+		_processor.HandleClipboardChange();
+
+		// Now the source overwrites us with the original again.
+		_clock.Advance(TimeSpan.FromMilliseconds(235));
+		_clipboard.SetClipboardText("hello");
+		_processor.HandleClipboardChange();
+
+		// We must write last, and do it silently - it is the same copy.
+		Assert.Equal("HELLO", _clipboard.CurrentText);
+		Assert.Single(_toast.Toasts);
+		Assert.Single(_logger.Infos);
+
+	}
+
+	[Fact]
+	public void AutoClean_SourceRestoresOriginalRepeatedly_KeepsReassertingSilently()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_processor.Settings = BuildSettings(showToastOnAutoClean: true);
+		_clipboard.SetClipboardText("hello");
+
+		_processor.HandleClipboardChange();
+
+		// Windows Terminal writes three times in the trailing burst.
+		for (var i = 0; i < 3; i++)
+		{
+			_clock.Advance(TimeSpan.FromMilliseconds(80));
+			_clipboard.SetClipboardText("hello");
+			_processor.HandleClipboardChange();
+		}
+
+		Assert.Equal("HELLO", _clipboard.CurrentText);
+		Assert.Single(_toast.Toasts);
+		Assert.Single(_logger.Infos);
+
+	}
+
+	[Fact]
+	public void AutoClean_SourceRestoresOriginal_AfterNoChangeClean_WritesNothing()
+	{
+
+		_processor.Cleaner = s => s;
+		_clipboard.SetClipboardText("already clean");
+
+		_processor.HandleClipboardChange();
+
+		// Nothing was replaced, so there is nothing to put back.
+		_clock.Advance(TimeSpan.FromMilliseconds(235));
+		_clipboard.SetClipboardText("already clean");
+		_processor.HandleClipboardChange();
+
+		Assert.Empty(_clipboard.Writes);
+		Assert.Single(_logger.Infos);
+
+	}
+
+	[Fact]
+	public void AutoClean_SourceRewritesSameTextAfterWindow_CleansAgain()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_clipboard.SetClipboardText("hello");
+
+		_processor.HandleClipboardChange();
+
+		// Far enough apart to be a deliberate second copy of the same text.
+		_clock.Advance(TimeSpan.FromSeconds(5));
+		_clipboard.SetClipboardText("hello");
+		_processor.HandleClipboardChange();
+
+		Assert.Equal(2, _clipboard.Writes.Count);
+
+	}
+
+	[Fact]
+	public void AutoClean_RepeatedEchoesOfOwnWrite_AreAllIgnored()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_processor.Settings = BuildSettings(showToastOnAutoClean: true);
+		_clipboard.SetClipboardText("hello");
+
+		_processor.HandleClipboardChange();
+
+		// SetText raises more than one update; a one-shot flag only ate the
+		// first. Every echo of what we wrote must be ignored.
+		_processor.HandleClipboardChange();
+		_processor.HandleClipboardChange();
+		_processor.HandleClipboardChange();
+
+		Assert.Single(_clipboard.Writes);
+		Assert.Single(_toast.Toasts);
+		Assert.Single(_logger.Infos);
+
+	}
+
+	[Fact]
+	public void AutoClean_UnchangedTextRepeatedWithinWindow_LogsOnce()
+	{
+
+		_processor.Cleaner = s => s;
+		_clipboard.SetClipboardText("already clean");
+
+		_processor.HandleClipboardChange();
+		_clock.Advance(TimeSpan.FromMilliseconds(235));
+		_processor.HandleClipboardChange();
+
+		// A copy that needs no cleaning still arrives as a burst of updates -
+		// one "no changes needed" line per copy, not four.
+		Assert.Single(_logger.Infos);
+
+	}
+
+	[Fact]
+	public void AutoClean_WriteFailed_SameTextIsRetriedWithinWindow()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_clipboard.SetClipboardText("hello");
+		_clipboard.WriteExceptions.Enqueue(ClipboardBusy());
+		_clipboard.WriteExceptions.Enqueue(ClipboardBusy());
+		_clipboard.WriteExceptions.Enqueue(ClipboardBusy());
+
+		_processor.HandleClipboardChange();
+		Assert.Empty(_clipboard.Writes);
+
+		// The clean never landed, so the duplicate guard must not swallow the
+		// source's repeat of the same text - that repeat is a second chance.
+		_clock.Advance(TimeSpan.FromMilliseconds(235));
+		_processor.HandleClipboardChange();
+
+		Assert.Single(_clipboard.Writes);
+		Assert.Equal("HELLO", _clipboard.Writes[0]);
 
 	}
 
@@ -316,6 +501,43 @@ public class ClipboardProcessorTests
 
 	}
 
+	[Fact]
+	public void ManualClean_IgnoresDuplicateGuard()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_clipboard.SetClipboardText("hello");
+		_processor.HandleClipboardChange();
+		Assert.Single(_clipboard.Writes);
+
+		// "Clean it again" is an explicit instruction - the auto-clean dedupe
+		// window must never swallow it.
+		_clipboard.SetClipboardText("hello");
+		_processor.HandleManualHotkey();
+
+		Assert.Equal(2, _clipboard.Writes.Count);
+		Assert.Equal("HELLO", _clipboard.Writes[1]);
+
+	}
+
+	[Fact]
+	public void ManualClean_OwnWriteEcho_DoesNotTriggerAutoClean()
+	{
+
+		_processor.Cleaner = s => s.ToUpper();
+		_clipboard.SetClipboardText("hello");
+
+		_processor.HandleManualHotkey();
+		Assert.Single(_clipboard.Writes);
+
+		// The manual write raises its own clipboard updates too.
+		_processor.HandleClipboardChange();
+		_processor.HandleClipboardChange();
+
+		Assert.Single(_clipboard.Writes);
+
+	}
+
 	// ---------- Cross-cutting expectations ----------
 
 	[Fact]
@@ -367,7 +589,7 @@ public class ClipboardProcessorTests
 	}
 
 	[Fact]
-	public void ManualClean_WriteThrowsAfterAllRetries_TogglesToastAndResetsFlag()
+	public void ManualClean_WriteThrowsAfterAllRetries_TogglesToastAndAllowsNextUpdate()
 	{
 
 		_processor.Cleaner = s => s.ToUpper();
@@ -382,7 +604,7 @@ public class ClipboardProcessorTests
 		Assert.NotEmpty(_logger.Warns);
 		Assert.Contains(_toast.Toasts, t => t.Message.Contains("write failed", StringComparison.OrdinalIgnoreCase));
 
-		// Suppression flag must be cleared so the next genuine update is processed.
+		// The failed write must not block the next genuine update.
 		_clipboard.SetClipboardText("again");
 		_processor.HandleClipboardChange();
 		Assert.Single(_clipboard.Writes);

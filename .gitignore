@@ -66,4 +66,4 @@ appsettings.Development.json
 # Internal dev-only artefacts - intentionally not in the public repo
 /.docs/
 /.testing/
-HUMAN.md
+CLAUDE.md

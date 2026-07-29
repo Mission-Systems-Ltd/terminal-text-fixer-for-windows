@@ -3,24 +3,31 @@ using System.Text.RegularExpressions;
 namespace TerminalTextFixer.Cleaning.Rules;
 
 /// <summary>
-/// Pipeline step 8: detects Unicode box-drawing tables (┌─┬┐│├┼┤└┴┘)
-/// and rewrites them as Markdown tables. Multi-line cells inside a row
-/// group are joined with a single space. If a table can't be parsed
-/// (e.g. only one column - no ┬ in the top border), the original lines
-/// pass through unchanged.
+/// Pipeline step 8: detects Unicode box-drawing tables and rewrites them as
+/// Markdown tables. Both the square (┌─┬┐│├┼┤└┴┘) and rounded (╭─┬╮│├┼┤╰┴╯)
+/// box styles are recognised - the four corner glyphs are the only difference
+/// between them, and rounded boxes are what Claude Code, gum and most modern
+/// TUIs draw.
+///
+/// Each data line starts a new row, except one whose first cell is blank, which
+/// continues the row above: that is how a cell which overflowed its column
+/// wraps, leaving the columns it did not overflow empty on the next line.
+/// Joined cells are separated with a single space. If a table can't be parsed
+/// (e.g. only one column - no ┬ in the top border), the original lines pass
+/// through unchanged.
 /// </summary>
 public sealed class ConvertBoxTablesRule : ICleaningRule
 {
-	private static readonly Regex TopBorderTrimmed = new(@"^┌", RegexOptions.Compiled);
-	private static readonly Regex TableLineTrimmed = new(@"^[│├└]", RegexOptions.Compiled);
-	private static readonly Regex BottomBorderTrimmed = new(@"^└", RegexOptions.Compiled);
-	private static readonly Regex SeparatorTrimmed = new(@"^[┌├└]", RegexOptions.Compiled);
+	private static readonly Regex TopBorderTrimmed = new(@"^[┌╭]", RegexOptions.Compiled);
+	private static readonly Regex TableLineTrimmed = new(@"^[│├└╰]", RegexOptions.Compiled);
+	private static readonly Regex BottomBorderTrimmed = new(@"^[└╰]", RegexOptions.Compiled);
+	private static readonly Regex SeparatorTrimmed = new(@"^[┌├└╭╰]", RegexOptions.Compiled);
 	private static readonly Regex DataRowTrimmed = new(@"^│", RegexOptions.Compiled);
 
 	public string Apply(string input, CleaningStats stats)
 	{
 
-		if (input.IndexOf('┌') < 0) return input;
+		if (input.IndexOf('┌') < 0 && input.IndexOf('╭') < 0) return input;
 
 		var lines = input.Split('\n');
 		var result = new List<string>(lines.Length);
@@ -107,27 +114,31 @@ public sealed class ConvertBoxTablesRule : ICleaningRule
 		foreach (var group in dataGroups)
 		{
 
-			var cells = new string[numCols];
-			for (var c = 0; c < numCols; c++) cells[c] = string.Empty;
+			string[]? row = null;
 
 			foreach (var line in group)
 			{
 
-				var parts = line.Split('│');
+				var lineCells = SplitCells(line, numCols);
+
+				// A blank first cell continues the row above - that is the shape a
+				// wrapped cell leaves behind. Anything else is a new row. The first
+				// line of a group always starts one, since there is nothing above it
+				// to continue.
+				if (row is null || lineCells[0].Length > 0)
+				{
+					row = lineCells;
+					rows.Add(row);
+					continue;
+				}
+
 				for (var col = 0; col < numCols; col++)
 				{
-					var partIndex = col + 1;
-					if (partIndex >= parts.Length) continue;
-
-					var content = parts[partIndex].Trim();
-					if (content.Length == 0) continue;
-
-					cells[col] = cells[col].Length == 0 ? content : $"{cells[col]} {content}";
+					if (lineCells[col].Length == 0) continue;
+					row[col] = row[col].Length == 0 ? lineCells[col] : $"{row[col]} {lineCells[col]}";
 				}
 
 			}
-
-			rows.Add(cells);
 
 		}
 
@@ -139,6 +150,27 @@ public sealed class ConvertBoxTablesRule : ICleaningRule
 		for (var r = 1; r < rows.Count; r++) output.Add(FormatRow(rows[r]));
 
 		return string.Join("\n", output);
+
+	}
+
+	/// <summary>
+	/// Splits one data line into its cell contents. parts[0] is the left margin
+	/// and the final part is the right margin, so the cells are parts[1..numCols].
+	/// Missing trailing parts (a ragged line) come back as empty cells.
+	/// </summary>
+	private static string[] SplitCells(string line, int numCols)
+	{
+
+		var parts = line.Split('│');
+		var cells = new string[numCols];
+
+		for (var col = 0; col < numCols; col++)
+		{
+			var partIndex = col + 1;
+			cells[col] = partIndex < parts.Length ? parts[partIndex].Trim() : string.Empty;
+		}
+
+		return cells;
 
 	}
 

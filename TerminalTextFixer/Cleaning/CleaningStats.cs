@@ -17,6 +17,7 @@ public sealed class CleaningStats
 	public int Dedented { get; set; }
 	public int Tables { get; set; }
 	public int Reflowed { get; set; }
+	public int SplitWords { get; set; }
 
 	public bool IsEmpty =>
 		Ansi == 0 &&
@@ -28,7 +29,8 @@ public sealed class CleaningStats
 		Quotes == 0 &&
 		Dedented == 0 &&
 		Tables == 0 &&
-		Reflowed == 0;
+		Reflowed == 0 &&
+		SplitWords == 0;
 
 	/// <summary>
 	/// Human-readable summary of non-zero counters for inclusion in the
@@ -49,6 +51,7 @@ public sealed class CleaningStats
 		if (Dedented > 0) parts.Add($"dedented {Dedented} {(Dedented == 1 ? "space" : "spaces")}");
 		Add(parts, Tables, "table", "tables", "converted");
 		Add(parts, Reflowed, "paragraph", "paragraphs", "reflowed");
+		Add(parts, SplitWords, "split word", "split words", "rejoined");
 
 		return string.Join(", ", parts);
 

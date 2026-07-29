@@ -18,6 +18,21 @@ rem ============================================================
 set ROOT=%~dp0
 pushd "%ROOT%"
 
+rem The csproj is the single source of truth for the version. This used to be
+rem hardcoded here as well, which meant bumping one and forgetting the other
+rem shipped a Setup.exe whose version disagreed with the assembly - and the
+rem update feed keys off the packed version, so the mismatch is silent.
+echo.
+echo === Reading version from csproj ===
+for /f "delims=" %%v in ('dotnet msbuild TerminalTextFixer\TerminalTextFixer.csproj -getProperty:Version -nologo') do set PACKVERSION=%%v
+if not defined PACKVERSION (
+	echo.
+	echo *** Could not read Version from TerminalTextFixer.csproj - aborting build ***
+	popd
+	exit /b 1
+)
+echo Packing version %PACKVERSION%
+
 echo.
 echo === Restoring local tools (vpk) ===
 dotnet tool restore
@@ -61,7 +76,7 @@ echo.
 echo === Packing with Velopack ===
 dotnet vpk pack ^
 	--packId TerminalTextFixerForWindows ^
-	--packVersion 1.0.0 ^
+	--packVersion %PACKVERSION% ^
 	--packDir TerminalTextFixer\bin\Release\net9.0-windows\win-x64\publish ^
 	--mainExe TerminalTextFixerForWindows.exe ^
 	--packTitle "Terminal Text Fixer for Windows" ^

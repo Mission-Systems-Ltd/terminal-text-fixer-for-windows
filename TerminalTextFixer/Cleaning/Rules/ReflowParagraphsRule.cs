@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace TerminalTextFixer.Cleaning.Rules;
@@ -20,7 +21,10 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 	private const string MarkNormal = "normal";
 
 	private static readonly Regex ToolHeader = new(@"^●\s+\w+\(", RegexOptions.Compiled);
-	private static readonly Regex Tui = new(@"^\s*[⎿│├└┌┐┘┤┬┴┼]", RegexOptions.Compiled);
+	// Includes the rounded corner glyphs (╭╮╰╯) alongside the square ones. Without
+	// them a rounded box that ConvertBoxTablesRule did not convert reads as prose,
+	// and its border lines get reflowed into whatever paragraph sits next to them.
+	private static readonly Regex Tui = new(@"^\s*[⎿│├└┌┐┘┤┬┴┼╭╮╰╯]", RegexOptions.Compiled);
 	private static readonly Regex MarkdownTableRow = new(@"^\|.*\|$", RegexOptions.Compiled);
 	private static readonly Regex DiffGit = new(@"^diff --git\s", RegexOptions.Compiled);
 	private static readonly Regex DiffFromTo = new(@"^(---|\+\+\+)\s", RegexOptions.Compiled);
@@ -46,6 +50,15 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 	private static readonly Regex CodeIndent = new(@"^(?:\t| {4,})", RegexOptions.Compiled);
 	private static readonly Regex EndsWithTerminator = new(@"[.!?:;]$", RegexOptions.Compiled);
 
+	// Wrap-column detection. A terminal wraps on the character grid, so every
+	// row it split is exactly the pane width and no row can exceed it. Below
+	// MinWrapWidth the "widest line" is more likely to be ordinary short prose
+	// than a pane edge, and fewer than MinWrapRows lines of equal maximum
+	// length is a coincidence rather than evidence of a wrap column - treating
+	// it as one would glue two unrelated lines together.
+	private const int MinWrapWidth = 40;
+	private const int MinWrapRows = 3;
+
 	private enum LineKind
 	{
 		Normal,
@@ -62,6 +75,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 	{
 
 		var lines = input.Split('\n');
+		var wrapWidth = DetectWrapWidth(lines);
 		var marks = MarkPreformattedLines(lines);
 		var (joinedLines, joinedMarks) = JoinGutterContinuations(lines, marks);
 
@@ -91,7 +105,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 					i++;
 				}
 
-				if (normalLines.Count > 0) result.Add(ReflowParagraph(normalLines, stats));
+				if (normalLines.Count > 0) result.Add(ReflowParagraph(normalLines, wrapWidth, stats));
 
 			}
 
@@ -281,22 +295,78 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 		return count;
 	}
 
+	// ---------- Character-grid unwrapping ----------
+
+	/// <summary>
+	/// Recovers the terminal's wrap column, or 0 when the text shows no sign
+	/// of having been wrapped by one. Rows the terminal split are exactly the
+	/// pane width and nothing can be wider, so the wrap column - if there is
+	/// one - is the longest line, and it has to occur several times over.
+	/// </summary>
+	private static int DetectWrapWidth(string[] lines)
+	{
+
+		var widest = 0;
+		foreach (var line in lines)
+		{
+			if (line.Length > widest) widest = line.Length;
+		}
+
+		if (widest < MinWrapWidth) return 0;
+
+		var atWidest = 0;
+		foreach (var line in lines)
+		{
+			if (line.Length == widest) atWidest++;
+		}
+
+		return atWidest >= MinWrapRows ? widest : 0;
+
+	}
+
+	/// <summary>
+	/// Decides what to put between two rows that are being rejoined. A row
+	/// filled right to the wrap column was cut off by the pane edge rather
+	/// than at a space, so if the next row resumes with a non-space the cut
+	/// landed inside a word and the halves must be glued back together with
+	/// nothing between them. Every other case is a real word gap: either the
+	/// space rode over to the start of the next row, or it sat in the last
+	/// cell of this one and TrimTrailingWhitespaceRule has already removed it
+	/// (which is why such a row measures one short of the wrap column).
+	/// </summary>
+	private static string SeparatorBetween(string previous, string next, int wrapWidth)
+	{
+
+		if (wrapWidth <= 0) return " ";
+		if (previous.Length != wrapWidth) return " ";
+		if (next.Length == 0 || char.IsWhiteSpace(next[0])) return " ";
+
+		return string.Empty;
+
+	}
+
 	// ---------- Reflow ----------
 
 	private readonly record struct ProseEntry(string Original, string Trimmed);
 
-	private static string ReflowParagraph(List<string> normalLines, CleaningStats stats)
+	private static string ReflowParagraph(List<string> normalLines, int wrapWidth, CleaningStats stats)
 	{
 
 		var resultLines = new List<string>();
 		var currentProse = new List<ProseEntry>();
 		var inList = false;
 
+		// The row most recently added to or appended onto resultLines, kept in
+		// its original form so its length can be measured against the wrap
+		// column when the next row is joined onto it.
+		var previousRow = string.Empty;
+
 		foreach (var line in normalLines)
 		{
 
 			var trimmed = StripLeadingHorizontalWhitespace(line);
 			var isListItem = ListItem.IsMatch(trimmed);
+			var separator = SeparatorBetween(previousRow, line, wrapWidth);
 
 			if (inList)
 			{
@@ -307,7 +377,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 
 					if (indent <= 2 && !BulletList.IsMatch(trimmed))
 					{
-						AppendToLast(resultLines, trimmed);
+						AppendToLast(resultLines, trimmed, separator, stats);
 					}
 					else if (isListItem)
 					{
@@ -315,7 +385,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 					}
 					else
 					{
-						AppendToLast(resultLines, trimmed);
+						AppendToLast(resultLines, trimmed, separator, stats);
 					}
 
 				}
@@ -329,7 +399,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 					var lastResult = resultLines.Count > 0 ? resultLines[^1] : null;
 					if (lastResult is not null && lastResult.Length >= 60)
 					{
-						AppendToLast(resultLines, trimmed);
+						AppendToLast(resultLines, trimmed, separator, stats);
 					}
 					else
 					{
@@ -356,7 +426,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 
 					if (currentProse.Count > 0)
 					{
-						FlushProse(currentProse, resultLines, stats);
+						FlushProse(currentProse, resultLines, wrapWidth, stats);
 						currentProse = new List<ProseEntry>();
 					}
 
@@ -371,15 +441,17 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 				currentProse.Add(new ProseEntry(line, trimmed));
 			}
 
+			previousRow = line;
+
 		}
 
-		if (currentProse.Count > 0) FlushProse(currentProse, resultLines, stats);
+		if (currentProse.Count > 0) FlushProse(currentProse, resultLines, wrapWidth, stats);
 
 		return string.Join("\n", resultLines);
 
 	}
 
-	private static void FlushProse(List<ProseEntry> entries, List<string> resultLines, CleaningStats stats)
+	private static void FlushProse(List<ProseEntry> entries, List<string> resultLines, int wrapWidth, CleaningStats stats)
 	{
 
 		if (entries.Count <= 1)
@@ -391,7 +463,7 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 		if (ShouldReflow(entries))
 		{
 			stats.Reflowed++;
-			resultLines.Add(string.Join(" ", entries.Select(e => e.Trimmed)));
+			resultLines.Add(JoinRows(entries, wrapWidth, stats));
 			return;
 		}
 
@@ -453,9 +525,36 @@ public sealed class ReflowParagraphsRule : ICleaningRule
 		return i == 0 ? line : line.Substring(i);
 	}
 
-	private static void AppendToLast(List<string> resultLines, string addition)
+	/// <summary>
+	/// Concatenates rows that belong to one logical line, choosing per pair
+	/// whether the terminal's wrap cut a word in half or fell on a space.
+	/// </summary>
+	private static string JoinRows(List<ProseEntry> entries, int wrapWidth, CleaningStats stats)
 	{
+
+		var builder = new StringBuilder(entries[0].Trimmed);
+
+		for (var i = 1; i < entries.Count; i++)
+		{
+
+			var separator = SeparatorBetween(entries[i - 1].Original, entries[i].Original, wrapWidth);
+			if (separator.Length == 0) stats.SplitWords++;
+
+			builder.Append(separator).Append(entries[i].Trimmed);
+
+		}
+
+		return builder.ToString();
+
+	}
+
+	private static void AppendToLast(List<string> resultLines, string addition, string separator, CleaningStats stats)
+	{
+
 		if (resultLines.Count == 0) { resultLines.Add(addition); return; }
-		resultLines[^1] = resultLines[^1] + " " + addition;
+
+		if (separator.Length == 0) stats.SplitWords++;
+		resultLines[^1] = resultLines[^1] + separator + addition;
+
 	}
 }
